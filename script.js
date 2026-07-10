@@ -1,35 +1,59 @@
-const submitBtn   = document.getElementById('submitBtn');
-const titleInput  = document.getElementById('titleInput');
-const contentInput= document.getElementById('contentInput');
-const board       = document.getElementById('board');
-const postCount   = document.getElementById('postCount');
+// Apps Script 웹 앱 배포 후 아래 URL을 교체하세요
+const SCRIPT_URL = 'YOUR_APPS_SCRIPT_WEB_APP_URL';
 
-let posts = JSON.parse(localStorage.getItem('posts') || '[]');
+const submitBtn    = document.getElementById('submitBtn');
+const titleInput   = document.getElementById('titleInput');
+const contentInput = document.getElementById('contentInput');
+const board        = document.getElementById('board');
+const postCount    = document.getElementById('postCount');
+
+// ---------- API ----------
+
+async function api(params) {
+  const url = new URL(SCRIPT_URL);
+  Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
+  const res = await fetch(url.toString(), { redirect: 'follow' });
+  return res.json();
+}
+
+// ---------- 렌더링 ----------
 
 function formatDate(isoString) {
-  const d = new Date(isoString);
-  const now = new Date();
+  const d    = new Date(isoString);
+  const now  = new Date();
   const diff = Math.floor((now - d) / 1000);
-  if (diff < 60)  return '방금 전';
-  if (diff < 3600) return `${Math.floor(diff/60)}분 전`;
-  if (diff < 86400) return `${Math.floor(diff/3600)}시간 전`;
+  if (diff < 60)    return '방금 전';
+  if (diff < 3600)  return `${Math.floor(diff / 60)}분 전`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}시간 전`;
   return `${d.getFullYear()}.${pad(d.getMonth()+1)}.${pad(d.getDate())}`;
 }
 const pad = n => String(n).padStart(2, '0');
 
 function escapeHtml(str) {
-  return str
+  return String(str)
     .replace(/&/g,'&amp;').replace(/</g,'&lt;')
     .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
-function updateCount() {
-  postCount.textContent = `${posts.length}개의 게시글`;
+function setLoading(on) {
+  submitBtn.disabled = on;
+  submitBtn.innerHTML = on
+    ? `<svg class="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48 2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48 2.83-2.83"/></svg> 저장 중...`
+    : `<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg> 글 작성`;
 }
 
-function renderPosts() {
+function showBoardLoading() {
+  board.innerHTML = `
+    <div class="flex justify-center py-20">
+      <svg class="w-8 h-8 animate-spin text-brand-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48 2.83 2.83M2 12h4m12 0h4"/>
+      </svg>
+    </div>`;
+}
+
+function renderPosts(posts) {
+  postCount.textContent = `${posts.length}개의 게시글`;
   board.innerHTML = '';
-  updateCount();
 
   if (posts.length === 0) {
     board.innerHTML = `
@@ -70,9 +94,55 @@ function renderPosts() {
   });
 
   board.querySelectorAll('.delete-btn').forEach(btn => {
-    btn.addEventListener('click', () => deletePost(Number(btn.dataset.id)));
+    btn.addEventListener('click', () => deletePost(btn.dataset.id));
   });
 }
+
+// ---------- 액션 ----------
+
+async function loadPosts() {
+  showBoardLoading();
+  try {
+    const posts = await api({ action: 'getAll' });
+    if (Array.isArray(posts)) renderPosts(posts);
+    else throw new Error(posts.error);
+  } catch (e) {
+    board.innerHTML = `<p class="text-center text-red-400 text-sm py-10">불러오기 실패: ${e.message}</p>`;
+  }
+}
+
+async function addPost() {
+  const title   = titleInput.value.trim();
+  const content = contentInput.value.trim();
+  if (!title || !content) { showToast('제목과 내용을 모두 입력해 주세요 ✏️'); return; }
+
+  setLoading(true);
+  try {
+    const res = await api({ action: 'add', title, content });
+    if (res.error) throw new Error(res.error);
+    titleInput.value   = '';
+    contentInput.value = '';
+    showToast('게시글이 등록됐습니다 🎉');
+    await loadPosts();
+  } catch (e) {
+    showToast(`오류: ${e.message}`);
+  } finally {
+    setLoading(false);
+  }
+}
+
+async function deletePost(id) {
+  try {
+    const res = await api({ action: 'delete', id });
+    if (res.error) throw new Error(res.error);
+    showToast('게시글을 삭제했습니다');
+    await loadPosts();
+  } catch (e) {
+    showToast(`오류: ${e.message}`);
+  }
+}
+
+// ---------- 토스트 ----------
 
 function showToast(msg) {
   const t = document.createElement('div');
@@ -82,39 +152,10 @@ function showToast(msg) {
   setTimeout(() => t.remove(), 2200);
 }
 
-function addPost() {
-  const title   = titleInput.value.trim();
-  const content = contentInput.value.trim();
-
-  if (!title || !content) {
-    showToast('제목과 내용을 모두 입력해 주세요 ✏️');
-    return;
-  }
-
-  posts.push({ id: Date.now(), title, content, date: new Date().toISOString() });
-  savePosts();
-  renderPosts();
-  titleInput.value = '';
-  contentInput.value = '';
-  showToast('게시글이 등록됐습니다 🎉');
-}
-
-function deletePost(id) {
-  posts = posts.filter(p => p.id !== id);
-  savePosts();
-  renderPosts();
-  showToast('게시글을 삭제했습니다');
-}
-
-function savePosts() {
-  localStorage.setItem('posts', JSON.stringify(posts));
-}
+// ---------- 이벤트 ----------
 
 submitBtn.addEventListener('click', addPost);
+contentInput.addEventListener('keydown', e => { if (e.key === 'Enter' && e.ctrlKey) addPost(); });
 
-// Enter(Ctrl+Enter) 단축키
-contentInput.addEventListener('keydown', e => {
-  if (e.key === 'Enter' && e.ctrlKey) addPost();
-});
-
-renderPosts();
+// 초기 로드
+loadPosts();
