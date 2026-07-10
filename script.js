@@ -1,5 +1,5 @@
 // Apps Script 웹 앱 배포 후 아래 URL을 교체하세요
-const SCRIPT_URL = 'YOUR_APPS_SCRIPT_WEB_APP_URL';
+const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwi8mhokhij-bMVI1uIHOpvB6Y2N1RHb_d3mSxtN7B4sQS9hVm-F9gAqkx9oIkcUHjX/exec';
 
 const submitBtn    = document.getElementById('submitBtn');
 const titleInput   = document.getElementById('titleInput');
